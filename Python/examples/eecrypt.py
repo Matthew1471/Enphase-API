@@ -392,6 +392,9 @@ def main():
         'boot': 5,
     }
 
+    key_size_bits = int(args.key_size)  # 128 or 256
+    key_size_bytes = key_size_bits // 8
+
     if args.action == 'help':
         print(HELP_TEXT)
         sys.exit(1)
@@ -430,7 +433,7 @@ def main():
         header = FileHeader(
             type_id=key_type_map.get(args.key_type),
             key_index=int(args.key_index),
-            key_size=int(args.key_size) // 8,
+            key_size=key_size_bytes,
             crypt_mode=FileHeader.CryptMode[args.crypt_mode.upper()].value,
             iv=iv,
             file_size=len(plaintext)
@@ -507,9 +510,31 @@ def main():
 
             sys.stdout.buffer.write(plaintext[:header.file_size])
     elif args.action == 'gen_sig':
-        # We do not yet support key based signatures.
+        if not args.key_type is None and args.key_index is None:
+            print('key index unsupported!')
+            print(HELP_TEXT)
+            sys.exit(1)
+
+        # The signature is a SHA-256 digest with the key bytes hashed first (SHA256(key || data)).
         sha256 = hashlib.sha256()
-        
+
+        # If a key is not provided then the signature is just a simple SHA-256 digest.
+        if args.key_type in (None, 'none'):
+            key = None
+        # Use a custom key if provided.
+        elif args.key_type == 'cust':
+            # Load a custom key.
+            with open(args.key_file, 'rb') as f:
+                key = f.read(key_size_bytes)
+        # Generate Encryption/Decryption key (truncate the key to the required key size).
+        else:
+            # Obtain the encryption key.
+            key = generate_key(key_type_map.get(args.key_type), int(args.key_index))[:key_size_bytes]
+
+        # Feed the key bytes first.
+        if key:
+            sha256.update(key)
+
         # Did the user specify an input filename?
         if args.input:
             input_stream = open(args.input, 'rb')
@@ -533,8 +558,29 @@ def main():
         else:
             sys.stdout.buffer.write(digest_bytes)
     elif args.action == 'chk_sig':
-        # We do not yet support key based signatures.
+        if not args.key_type is None and args.key_index is None:
+            print(HELP_TEXT)
+            sys.exit(1)
+
+        # The signature is a SHA-256 digest with the key bytes hashed first (SHA256(key || data)).
         sha256 = hashlib.sha256()
+
+        # If a key is not provided then the signature is just a simple SHA-256 digest.
+        if args.key_type in (None, 'none'):
+            key = None
+        # Use a custom key if provided.
+        elif args.key_type == 'cust':
+            # Load a custom key.
+            with open(args.key_file, 'rb') as f:
+                key = f.read(key_size_bytes)
+        # Generate Encryption/Decryption key (truncate the key to the required key size).
+        else:
+            # Obtain the encryption key.
+            key = generate_key(key_type_map.get(args.key_type), int(args.key_index))[:key_size_bytes]
+
+        # Feed the key bytes first.
+        if key:
+            sha256.update(key)
 
         # Read input data.
         if args.input:
